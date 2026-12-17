@@ -26,14 +26,14 @@ NUM_COLS = [
     "failed_logins",
     "unusual_time_access",
 ]
-# Consistent palette: Normal = blue, Attack = red
-C_NORMAL, C_ATTACK = "#2E86AB", "#D1495B"
+# Colors: Normal = purple, Attack = rose
+C_NORMAL, C_ATTACK = "#5B4B8A", "#C85C73"
 PALETTE = {0: C_NORMAL, 1: C_ATTACK}
 LABELS = {0: "Normal", 1: "Attack"}
 sns.set_theme(style="whitegrid")
 
 
-# ----------------------------------------------------------------- data/model
+# Load data and train model
 @st.cache_data
 def load_data():
     return pd.read_csv(DATA_PATH)
@@ -86,9 +86,9 @@ df = load_data()
 model, X_train, X_test, y_train, y_test, acc, cm, imp_df = train_model()
 err = 1 - acc
 
-# -------------------------------------------------------------------- sidebar
+# Sidebar
 with st.sidebar:
-    st.title("🛡️ Model Summary")
+    st.title("Model Summary")
     st.markdown("**Model:** Random Forest Classifier")
     st.metric("Test Accuracy", f"{acc:.4f}")
     st.metric("Test Error Rate (1 - accuracy)", f"{err:.4f}")
@@ -97,7 +97,7 @@ with st.sidebar:
         f"Train rows: {len(X_train)}, test rows: {len(X_test)}."
     )
 
-st.title("🛡️ Cybersecurity Intrusion Detection")
+st.title("Cybersecurity Intrusion Detection")
 
 tabs = st.tabs(
     [
@@ -110,18 +110,18 @@ tabs = st.tabs(
     ]
 )
 
-# ============================================================== TAB 1 OVERVIEW
+# Tab 1: Data Overview
 with tabs[0]:
     st.header("Cybersecurity Intrusion Detection Dataset")
     st.markdown(f"Source: [Kaggle - Cybersecurity Intrusion Detection Dataset by dnkumars]({KAGGLE_URL})")
     st.subheader("The real-world problem")
     st.write(
-        "Organizations constantly face malicious activity on their networks, such as brute-force logins, "
-        "credential stuffing and abnormal traffic. This project detects network intrusions from traffic "
-        "characteristics and user login behavior. It matters today because attacks are increasingly "
-        "automated and the volume of network sessions is far too large for humans to inspect manually. "
-        "Security Operations Center (SOC) analysts, IT security teams and organizations in general benefit "
-        "from a model that flags suspicious sessions so they can focus on the highest-risk events."
+        "Every organization with a network has to deal with malicious activity such as brute-force logins "
+        "and unusual traffic. This project tries to detect network intrusions from traffic details and user "
+        "login behavior. It matters because attacks are increasingly automated and there are far too many "
+        "sessions for people to check by hand. SOC analysts, IT security teams and the organizations they "
+        "protect all benefit from a model that flags suspicious sessions, so they can look at the riskiest "
+        "ones first."
     )
     st.subheader("What the data represents")
     st.markdown(
@@ -168,14 +168,14 @@ with tabs[0]:
     st.subheader("Summary statistics (numeric columns)")
     st.dataframe(df.describe().T, width="stretch")
 
-# ======================================================== TAB 2 VISUALIZATION
+# Tab 2: Data Visualization
 with tabs[1]:
     st.header("Data Visualization")
     numeric_options = [c for c in NUM_COLS]
     df_plot = df.copy()
     df_plot["class"] = df_plot[TARGET].map(LABELS)
 
-    # --- Box plot
+    # Box plot
     st.subheader("1. Box plot across target classes")
     box_feat = st.selectbox(
         "Numeric variable", numeric_options, index=numeric_options.index("ip_reputation_score"), key="box"
@@ -192,17 +192,18 @@ with tabs[1]:
         med = df.groupby(TARGET)[box_feat].median()
         mean = df.groupby(TARGET)[box_feat].mean()
         diff = med[1] - med[0]
+        std = df[box_feat].std()
         direction = "higher" if diff > 0 else ("lower" if diff < 0 else "the same")
         st.write(
             f"The median `{box_feat}` is **{med[0]:.3f}** for Normal sessions and **{med[1]:.3f}** for Attack "
             f"sessions (means: {mean[0]:.3f} vs. {mean[1]:.3f}). Attack sessions therefore have a {direction} "
             f"typical value. The box shows the middle 50% of sessions and the dots are outliers. "
             + ("The boxes overlap strongly, so this feature alone separates the classes only weakly."
-               if abs(diff) < 0.1 * (df[box_feat].std() + 1e-9)
+               if std > 0 and abs(diff) < 0.1 * std
                else "The shift between the boxes suggests this feature carries useful signal.")
         )
 
-    # --- Histogram
+    # Histogram
     st.subheader("2. Histogram of a numeric variable")
     hist_feat = st.selectbox(
         "Numeric variable", numeric_options, index=numeric_options.index("session_duration"), key="hist"
@@ -228,7 +229,7 @@ with tabs[1]:
             "robust, tree-based model is a good fit."
         )
 
-    # --- Scatter
+    # Scatter plot
     st.subheader("3. Scatter plot colored by target")
     sc1, sc2 = st.columns(2)
     x_feat = sc1.selectbox("X axis", numeric_options, index=numeric_options.index("network_packet_size"), key="sx")
@@ -253,7 +254,7 @@ with tabs[1]:
             "why a model combining all features is needed."
         )
 
-# ===================================================== TAB 3 PRE-PROCESSING
+# Tab 3: Data Pre-processing
 with tabs[2]:
     st.header("Data Pre-processing")
 
@@ -317,9 +318,12 @@ with tabs[2]:
         st.pyplot(fig)
         plt.close(fig)
     with right:
-        feat_corr = corr_mat.drop(index=[TARGET], columns=[TARGET])
-        pairs = feat_corr.where(~np.eye(len(feat_corr), dtype=bool)).abs().stack().sort_values(ascending=False)
-        (f1, f2), top_val = pairs.index[0], pairs.iloc[0]
+        f1, f2, top_val = None, None, 0
+        for i in range(len(NUM_COLS)):
+            for j in range(i + 1, len(NUM_COLS)):
+                r = abs(corr_mat.loc[NUM_COLS[i], NUM_COLS[j]])
+                if r > top_val:
+                    f1, f2, top_val = NUM_COLS[i], NUM_COLS[j], r
         tcorr = corr_mat[TARGET].drop(TARGET)
         strongest = tcorr.abs().idxmax()
         st.write(
@@ -360,7 +364,7 @@ with tabs[2]:
         "`StandardScaler` inside a `Pipeline`, otherwise large-scale features would dominate the distance."
     )
 
-# ===================================================== TAB 4 FEATURE IMPORTANCE
+# Tab 4: Feature Importance
 with tabs[3]:
     st.header("Feature Importance (Random Forest)")
     st.write(
@@ -394,12 +398,11 @@ with tabs[3]:
         + ". The least important are "
         + ", ".join(f"**{r.feature}** ({r.importance:.3f})" for r in bottom3.itertuples())
         + ". Top-ranked numeric features are those whose distributions differed between Normal and Attack "
-        "sessions in the box plots and scatter plots of the Data Visualization tab, while features with "
-        "nearly identical class distributions there (and individual one-hot categories) contribute little. "
-        "Note that importance shows predictive usefulness, not causation."
+        "sessions in the box plots and scatter plots of the Data Visualization tab. Features that looked "
+        "almost the same for both classes there, and the individual one-hot categories, contribute very little."
     )
 
-# ===================================================== TAB 5 CLASSIFICATION
+# Tab 5: Classification Model
 with tabs[4]:
     st.header("Classification Model")
     left, right = st.columns([3, 2])
@@ -416,9 +419,9 @@ with tabs[4]:
         )
         st.subheader("Why Random Forest?")
         st.write(
-            "It handles mixed numeric and categorical features, captures non-linear interactions (for example "
-            "many failed logins combined with a poor IP reputation score), is robust to outliers, and needs "
-            "no feature scaling."
+            "Random Forest works well here because our data mixes numeric and categorical features. It can "
+            "pick up interactions between features, for example many failed logins together with a bad IP "
+            "reputation score. It is also not bothered by outliers, and we do not need to scale the features."
         )
     with right:
         st.subheader("Test performance")
@@ -436,7 +439,7 @@ with tabs[4]:
         tn, fp, fn, tp = cm.ravel()
         st.caption(f"Correct: {tn + tp} of {cm.sum()} test sessions. Missed attacks (FN): {fn}. False alarms (FP): {fp}.")
 
-# ===================================================== TAB 6 PREDICTION
+# Tab 6: Make a Prediction
 with tabs[5]:
     st.header("Make a Prediction")
     st.write("Enter the characteristics of a network session. The trained pipeline applies identical preprocessing.")
@@ -478,9 +481,9 @@ with tabs[5]:
         classes = list(model.classes_)
         p_normal, p_attack = proba[classes.index(0)], proba[classes.index(1)]
         if pred == 1:
-            st.error("🚨 Prediction: **Attack Detected**")
+            st.error("Prediction: **Attack Detected**")
         else:
-            st.success("✅ Prediction: **Normal Session**")
+            st.success("Prediction: **Normal Session**")
         p1, p2 = st.columns(2)
         p1.metric("Probability: Normal Session", f"{p_normal:.1%}")
         p2.metric("Probability: Attack Detected", f"{p_attack:.1%}")
